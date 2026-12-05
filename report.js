@@ -6,13 +6,65 @@
   const HEADING_PATTERN = /^H[2-6]$/;
   const INTERACTIVE_SELECTOR = "a[href], button, input, select, textarea, details, [tabindex]";
   const ACTIVE_HEADING_OFFSET = 96;
+  const COPY_FEEDBACK_MILLISECONDS = 2000;
+  // Opening a report with this query parameter writes every issue found into the page, for tools/check.sh.
+  const CHECK_PARAMETER = "report-check";
+  // Hand-typed numbers such as "1.", "2-1", "3.2", or "第1章" duplicate the generated ones.
+  const TYPED_NUMBER_PATTERN = /^(?:第\s*[0-9０-９一二三四五六七八九十]+\s*[章節項]|[0-9０-９]+(?:[.\-．－][0-9０-９]+)+\.?(?=\s|$)|[0-9０-９]+[.．](?![0-9０-９]))/;
   // Must match the narrow-window breakpoint in report.css.
   const NARROW_LAYOUT_QUERY = "(max-width: 56rem)";
 
   const LABELS = {
-    en: { contents: "Contents", expandAll: "Expand all", collapseAll: "Collapse all" },
-    ja: { contents: "目次", expandAll: "すべて展開", collapseAll: "すべて折りたたむ" },
+    en: {
+      contents: "Contents",
+      expandAll: "Expand all",
+      collapseAll: "Collapse all",
+      figure: "Figure",
+      table: "Table",
+      copyLink: "Copy link to this section",
+      copyCode: "Copy code",
+      copied: "Copied",
+      copyFailed: "Could not copy",
+      backToCitation: "Back to citation",
+    },
+    ja: {
+      contents: "目次",
+      expandAll: "すべて展開",
+      collapseAll: "すべて折りたたむ",
+      figure: "図",
+      table: "表",
+      copyLink: "この節へのリンクをコピー",
+      copyCode: "コードをコピー",
+      copied: "コピーしました",
+      copyFailed: "コピーできませんでした",
+      backToCitation: "引用箇所へ戻る",
+    },
   };
+
+  const ICON_PATHS = {
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    copied: '<path d="M20 6 9 17l-5-5"/>',
+    failed: '<path d="M18 6 6 18M6 6l12 12"/>',
+  };
+
+  const issues = [];
+
+  function describe(element) {
+    const id = element.id === "" ? "" : ` id="${element.id}"`;
+    const text = element.textContent.replace(/\s+/g, " ").trim();
+    const snippet = text.length > 40 ? `${text.slice(0, 40)}…` : text;
+    return `<${element.tagName.toLowerCase()}${id}>${snippet === "" ? "" : ` "${snippet}"`}`;
+  }
+
+  function reportIssue(level, message, element) {
+    issues.push({ level, message, location: describe(element) });
+    if (level === "error") {
+      console.error(`ReportFormat: ${message}`, element);
+    } else {
+      console.warn(`ReportFormat: ${message}`, element);
+    }
+  }
 
   function labelsFor(element) {
     const language = (element.closest("[lang]")?.getAttribute("lang") ?? "en").toLowerCase().split("-")[0];
@@ -90,14 +142,75 @@
   function checkHeading(heading, level) {
     const expectedTag = `H${level + 1}`;
     if (heading.tagName !== expectedTag) {
-      console.warn(`ReportFormat: a level ${level} section should start with <${expectedTag.toLowerCase()}>, not <${heading.tagName.toLowerCase()}>.`, heading);
+      reportIssue("warning", `a level ${level} section should start with <${expectedTag.toLowerCase()}>, not <${heading.tagName.toLowerCase()}>.`, heading);
     }
     if (heading.querySelector(INTERACTIVE_SELECTOR) !== null) {
-      console.error("ReportFormat: a section heading must not contain links or other interactive content, because it becomes a button.", heading);
+      reportIssue("error", "a section heading must not contain links or other interactive content, because it becomes a button.", heading);
+    }
+    if (TYPED_NUMBER_PATTERN.test(heading.textContent.trim())) {
+      reportIssue("warning", "a section heading should not start with a typed number; numbers are added automatically.", heading);
     }
   }
 
-  function enhanceSection(section, heading, number, level) {
+  function checkReport(report) {
+    if (report.firstElementChild?.tagName !== "H1") {
+      reportIssue("warning", "a report should start with an <h1> title.", report);
+    }
+    for (const element of report.querySelectorAll("[id]")) {
+      if (document.getElementById(element.id) !== element) {
+        reportIssue("error", `the id "${element.id}" is used more than once.`, element);
+      }
+    }
+    for (const image of report.querySelectorAll("img:not([alt])")) {
+      reportIssue("warning", "an <img> should have an alt attribute.", image);
+    }
+  }
+
+  function iconMarkup(name, className) {
+    return `<svg class="report-glyph ${className}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICON_PATHS[name]}</svg>`;
+  }
+
+  function setButtonLabel(button, label) {
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
+
+  // An icon button that copies text and shows whether it worked for a moment.
+  function createCopyButton(className, iconName, label, labels, textToCopy) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `report-copy ${className}`;
+    button.innerHTML = iconMarkup(iconName, "report-glyph-idle")
+      + iconMarkup("copied", "report-glyph-copied")
+      + iconMarkup("failed", "report-glyph-failed");
+    setButtonLabel(button, label);
+    let resetTimer;
+    button.addEventListener("click", async () => {
+      let state = "copied";
+      if (navigator.clipboard === undefined) {
+        state = "failed";
+      } else {
+        try {
+          await navigator.clipboard.writeText(textToCopy());
+        } catch (error) {
+          if (!(error instanceof DOMException)) {
+            throw error;
+          }
+          state = "failed";
+        }
+      }
+      button.dataset.copyState = state;
+      setButtonLabel(button, state === "copied" ? labels.copied : labels.copyFailed);
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        delete button.dataset.copyState;
+        setButtonLabel(button, label);
+      }, COPY_FEEDBACK_MILLISECONDS);
+    });
+    return button;
+  }
+
+  function enhanceSection(section, heading, number, level, labels) {
     checkHeading(heading, level);
     if (section.id === "") {
       section.id = uniqueId(`section-${number}`);
@@ -119,7 +232,8 @@
     title.className = "report-title";
     title.append(...heading.childNodes);
     toggle.append(chevron, numberLabel, title);
-    heading.append(toggle);
+    heading.append(toggle, createCopyButton("report-copy-link", "link", labels.copyLink, labels,
+      () => new URL(`#${section.id}`, location.href).href));
 
     const body = document.createElement("div");
     body.className = "report-section-body";
@@ -135,24 +249,24 @@
     return title.textContent.trim();
   }
 
-  function enhanceSections(sections, parentNumber, level) {
+  function enhanceSections(sections, parentNumber, level, labels) {
     const entries = [];
     let index = 0;
     for (const section of sections) {
       if (level > MAX_LEVEL) {
-        console.error(`ReportFormat: sections deeper than ${MAX_LEVEL} levels are not supported.`, section);
+        reportIssue("error", `sections deeper than ${MAX_LEVEL} levels are not supported.`, section);
         continue;
       }
       const heading = leadingHeading(section);
       if (heading === null) {
-        console.error("ReportFormat: a <section> must start with a heading (<h2>-<h6>).", section);
+        reportIssue("error", "a <section> must start with a heading (<h2>-<h6>).", section);
         continue;
       }
       index += 1;
       const number = parentNumber === "" ? String(index) : `${parentNumber}-${index}`;
       const nested = childSections(section);
-      const title = enhanceSection(section, heading, number, level);
-      const children = enhanceSections(nested, number, level + 1);
+      const title = enhanceSection(section, heading, number, level, labels);
+      const children = enhanceSections(nested, number, level + 1, labels);
       entries.push({ section, heading, number, title, children });
     }
     return entries;
@@ -163,7 +277,7 @@
   }
 
   function markOrderedLists(report) {
-    for (const list of report.querySelectorAll("ol")) {
+    for (const list of report.querySelectorAll("ol:not(.report-references)")) {
       if (list.parentElement?.closest("ol") !== null) {
         continue;
       }
@@ -190,22 +304,104 @@
     return document.getElementById(id) ?? document.getElementById(rawId);
   }
 
-  // Empty links to a section, or to its heading, are filled with the section's number and title.
-  function fillCrossReferences(report, allEntries) {
-    const entryBySection = new Map(allEntries.map((entry) => [entry.section, entry]));
+  function captionOf(element) {
+    if (element.tagName === "FIGURE") {
+      return element.querySelector(":scope > figcaption");
+    }
+    // A table inside a captioned figure is numbered through the figure.
+    if (element.parentElement?.closest("figure:has(> figcaption)") !== null) {
+      return null;
+    }
+    return element.querySelector(":scope > caption");
+  }
+
+  // Numbers captioned figures and tables within each chapter, such as "Figure 2-1" and "Table 2-1".
+  function numberCaptions(report, labels, targets) {
+    const counts = new Map();
+    for (const element of report.querySelectorAll("figure, table")) {
+      const caption = captionOf(element);
+      if (caption === null) {
+        continue;
+      }
+      const chapter = element.closest('section[data-report-level="1"]');
+      if (chapter === null) {
+        reportIssue("error", "a captioned figure or table must be inside a chapter to be numbered.", element);
+        continue;
+      }
+      const kind = element.tagName === "TABLE" || element.querySelector("table") !== null ? "table" : "figure";
+      const key = `${chapter.dataset.reportNumber} ${kind}`;
+      const index = (counts.get(key) ?? 0) + 1;
+      counts.set(key, index);
+      const text = `${labels[kind]} ${chapter.dataset.reportNumber}-${index}`;
+      const label = document.createElement("span");
+      label.className = "report-caption-label";
+      label.textContent = text;
+      caption.prepend(label, " ");
+      const target = { text, className: "report-reference" };
+      targets.set(element, target);
+      targets.set(caption, target);
+    }
+  }
+
+  // Numbers the items of every references list in document order, so citations read [1], [2], ...
+  function numberReferences(report, targets) {
+    const references = [];
+    for (const item of report.querySelectorAll("ol.report-references > li")) {
+      const number = references.length + 1;
+      item.value = number;
+      const citations = [];
+      targets.set(item, { text: `[${number}]`, className: "report-citation", citations });
+      references.push({ item, citations });
+    }
+    return references;
+  }
+
+  // Fills empty links to a numbered target with its label, and records the links that cite a reference.
+  function fillCrossReferences(report, targets) {
     for (const link of report.querySelectorAll('a[href^="#"]')) {
+      const target = elementForHash(link.getAttribute("href") ?? "");
+      const entry = target === null ? undefined : targets.get(target);
+      entry?.citations?.push(link);
       if (link.textContent.trim() !== "" || link.children.length > 0) {
         continue;
       }
-      const target = elementForHash(link.getAttribute("href") ?? "");
-      const section = target?.closest("section[data-report-level]") ?? null;
-      const entry = section === null ? undefined : entryBySection.get(section);
-      if (entry === undefined || (target !== entry.section && target !== entry.heading)) {
-        console.error("ReportFormat: an empty link must point to a numbered section or its heading.", link);
+      if (entry === undefined) {
+        reportIssue("error", "an empty link must point to a numbered section, a captioned figure or table, or a reference.", link);
         continue;
       }
-      link.classList.add("report-reference");
-      link.textContent = `${entry.number} ${entry.title}`;
+      link.classList.add(entry.className);
+      link.textContent = entry.text;
+    }
+  }
+
+  function addBacklinks(references, labels) {
+    for (const { item, citations } of references) {
+      if (citations.length === 0) {
+        reportIssue("warning", "a reference is never cited; give it an id and link to it.", item);
+        continue;
+      }
+      const backlinks = document.createElement("span");
+      backlinks.className = "report-backlinks";
+      citations.forEach((citation, index) => {
+        if (citation.id === "") {
+          citation.id = uniqueId(`${item.id}-citation`);
+        }
+        const backlink = document.createElement("a");
+        backlink.href = `#${citation.id}`;
+        backlink.textContent = citations.length === 1 ? "↩" : `↩${index + 1}`;
+        setButtonLabel(backlink, citations.length === 1 ? labels.backToCitation : `${labels.backToCitation} ${index + 1}`);
+        backlinks.append(backlink);
+      });
+      item.append(" ", backlinks);
+    }
+  }
+
+  function addCodeCopyButtons(report, labels) {
+    for (const pre of report.querySelectorAll("pre")) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "report-code";
+      pre.before(wrapper);
+      wrapper.append(pre, createCopyButton("report-copy-code", "copy", labels.copyCode, labels, () => pre.textContent));
     }
   }
 
@@ -253,8 +449,7 @@
     });
   }
 
-  function buildToc(report, entries, allEntries, items) {
-    const labels = labelsFor(report);
+  function buildToc(labels, entries, allEntries, items) {
     const allSections = allEntries.map((entry) => entry.section);
 
     const nav = document.createElement("nav");
@@ -279,6 +474,21 @@
     nav.append(details);
     syncTocToLayout(details);
     return nav;
+  }
+
+  // A copy of the table of contents placed before the first chapter, shown only when printing.
+  function addPrintToc(entries, labels) {
+    if (entries.length === 0) {
+      return;
+    }
+    const toc = document.createElement("nav");
+    toc.className = "report-print-toc";
+    toc.setAttribute("aria-label", labels.contents);
+    const heading = document.createElement("p");
+    heading.className = "report-print-toc-heading";
+    heading.textContent = labels.contents;
+    toc.append(heading, buildTocList(entries, []));
+    entries[0].section.before(toc);
   }
 
   function trackActiveSection(items) {
@@ -324,17 +534,31 @@
       return;
     }
     report.dataset.reportEnhanced = "true";
+    const labels = labelsFor(report);
+    checkReport(report);
 
-    const entries = enhanceSections(childSections(report), "", 1);
+    const entries = enhanceSections(childSections(report), "", 1, labels);
     const allEntries = flatten(entries);
     markOrderedLists(report);
-    fillCrossReferences(report, allEntries);
+
+    const targets = new Map();
+    for (const entry of allEntries) {
+      const target = { text: `${entry.number} ${entry.title}`, className: "report-reference" };
+      targets.set(entry.section, target);
+      targets.set(entry.heading, target);
+    }
+    numberCaptions(report, labels, targets);
+    const references = numberReferences(report, targets);
+    fillCrossReferences(report, targets);
+    addBacklinks(references, labels);
+    addCodeCopyButtons(report, labels);
+    addPrintToc(entries, labels);
 
     const layout = document.createElement("div");
     layout.className = "report-layout";
     report.before(layout);
     const items = [];
-    const nav = buildToc(report, entries, allEntries, items);
+    const nav = buildToc(labels, entries, allEntries, items);
     layout.append(nav, report);
     trackActiveSection(items);
   }
@@ -362,6 +586,18 @@
       reveal(initialTarget);
       initialTarget.scrollIntoView();
     }
+    if (new URLSearchParams(location.search).has(CHECK_PARAMETER)) {
+      writeCheckResults();
+    }
+  }
+
+  function writeCheckResults() {
+    const output = document.createElement("pre");
+    output.id = "report-check-results";
+    output.hidden = true;
+    const lines = issues.map((issue) => `${issue.level}: ${issue.message}\n    at ${issue.location}`);
+    output.textContent = `\n${lines.join("\n")}\n`;
+    document.body.append(output);
   }
 
   window.ReportFormat = { enhance, setExpanded, revealElement };

@@ -1,4 +1,4 @@
-/* ReportFormat: layout, collapsible section ribbons, and level-specific ordered list markers. */
+/* ReportFormat: layout, collapsible section ribbons, level-specific list markers, captions, references, and callouts. */
 
 :root {
   --report-accent: #2457a6;
@@ -10,6 +10,15 @@
   --report-ribbon-1: #dbe6f6;
   --report-ribbon-2: #e8eff9;
   --report-ribbon-3: #f2f5fa;
+  --report-note: #2457a6;
+  --report-note-background: #eef3fb;
+  --report-tip: #1a7f37;
+  --report-tip-background: #edf7ef;
+  --report-important: #8250df;
+  --report-important-background: #f4effc;
+  --report-warning: #b35900;
+  --report-warning-background: #fdf3e7;
+  --report-mark: #fff3a3;
   --report-sidebar-width: 17rem;
   --report-content-width: 60rem;
   --report-font: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
@@ -175,6 +184,7 @@ body:has(> .report-layout) {
 }
 
 .report-heading {
+  position: relative;
   margin: 0;
   font-size: 1rem;
 }
@@ -185,7 +195,7 @@ body:has(> .report-layout) {
   gap: 0.625em;
   box-sizing: border-box;
   width: 100%;
-  padding: 0.5em 0.75em;
+  padding: 0.5em 2.75rem 0.5em 0.75em;
   border: 0;
   border-left: 4px solid var(--report-accent);
   border-radius: 0 4px 4px 0;
@@ -204,6 +214,7 @@ body:has(> .report-layout) {
 
 .report-toggle:focus-visible,
 .report-tool:focus-visible,
+.report-copy:focus-visible,
 .report-toc-heading:focus-visible,
 .report-toc-list a:focus-visible {
   outline: 2px solid var(--report-accent);
@@ -263,6 +274,83 @@ section[data-report-level="3"] > .report-heading > .report-toggle {
   }
 }
 
+/* Copy buttons: the link beside each heading and the copy button on code blocks */
+
+.report-copy {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--report-muted);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.15s;
+}
+
+.report-copy:hover {
+  border-color: var(--report-border);
+  background: var(--report-background);
+  color: var(--report-accent);
+}
+
+.report-heading:hover > .report-copy,
+.report-code:hover > .report-copy,
+.report-copy:focus-visible,
+.report-copy[data-copy-state] {
+  opacity: 1;
+}
+
+/* Without hover, the buttons stay visible so they can be found. */
+@media (hover: none) {
+  .report-copy {
+    opacity: 0.6;
+  }
+}
+
+.report-copy-code {
+  top: 0.375rem;
+  right: 0.375rem;
+  transform: none;
+}
+
+.report .report-glyph {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.report-copy .report-glyph-copied,
+.report-copy .report-glyph-failed,
+.report-copy[data-copy-state] .report-glyph-idle {
+  display: none;
+}
+
+.report-copy[data-copy-state="copied"] {
+  color: var(--report-tip);
+}
+
+.report-copy[data-copy-state="copied"] .report-glyph-copied,
+.report-copy[data-copy-state="failed"] .report-glyph-failed {
+  display: block;
+}
+
+.report-copy[data-copy-state="failed"] {
+  color: var(--report-warning);
+}
+
 /* Content */
 
 .report p {
@@ -314,6 +402,15 @@ section[data-report-level="3"] > .report-heading > .report-toggle {
   font-size: 0.9em;
 }
 
+.report-code {
+  position: relative;
+  margin: 0.75rem 0;
+}
+
+.report-code > pre {
+  margin: 0;
+}
+
 .report pre {
   padding: 0.75rem 1rem;
   overflow-x: auto;
@@ -346,9 +443,164 @@ section[data-report-level="3"] > .report-heading > .report-toggle {
   margin: 1rem 0;
 }
 
-.report figcaption {
+.report figcaption,
+.report caption {
   color: var(--report-muted);
   font-size: 0.875rem;
+}
+
+.report-caption-label {
+  color: var(--report-text);
+  font-weight: 700;
+}
+
+/* Cross-references and citations */
+
+.report-reference,
+.report-citation {
+  white-space: nowrap;
+}
+
+.report ol.report-references {
+  padding-left: 3em;
+  font-size: 0.9375rem;
+  list-style-type: report-bracketed;
+}
+
+.report-backlinks {
+  display: inline-flex;
+  gap: 0.375em;
+}
+
+.report-backlinks a {
+  text-decoration: none;
+}
+
+/* Callouts: <aside> with the class note, tip, important, or warning */
+
+.report aside {
+  --report-callout: var(--report-note);
+  margin: 1rem 0;
+  padding: 0.5rem 1rem;
+  border-left: 4px solid var(--report-callout);
+  border-radius: 0 4px 4px 0;
+  background: var(--report-note-background);
+}
+
+.report aside.tip {
+  --report-callout: var(--report-tip);
+  background: var(--report-tip-background);
+}
+
+.report aside.important {
+  --report-callout: var(--report-important);
+  background: var(--report-important-background);
+}
+
+.report aside.warning {
+  --report-callout: var(--report-warning);
+  background: var(--report-warning-background);
+}
+
+.report aside::before {
+  display: block;
+  color: var(--report-callout);
+  font-weight: 700;
+  content: "Note";
+}
+
+.report aside.tip::before {
+  content: "Tip";
+}
+
+.report aside.important::before {
+  content: "Important";
+}
+
+.report aside.warning::before {
+  content: "Warning";
+}
+
+.report:lang(ja) aside::before {
+  content: "注記";
+}
+
+.report:lang(ja) aside.tip::before {
+  content: "ヒント";
+}
+
+.report:lang(ja) aside.important::before {
+  content: "重要";
+}
+
+.report:lang(ja) aside.warning::before {
+  content: "警告";
+}
+
+.report aside > :first-child {
+  margin-top: 0.25rem;
+}
+
+.report aside > :last-child {
+  margin-bottom: 0.25rem;
+}
+
+/* Other inline and block elements */
+
+.report dl {
+  margin: 0.75rem 0;
+}
+
+.report dt {
+  font-weight: 700;
+}
+
+.report dd {
+  margin: 0 0 0.5rem 1.5em;
+}
+
+.report details {
+  margin: 0.75rem 0;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--report-border);
+  border-radius: 4px;
+}
+
+.report summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.report details[open] > summary {
+  margin-bottom: 0.5rem;
+}
+
+.report hr {
+  margin: 2rem 0;
+  border: 0;
+  border-top: 1px solid var(--report-border);
+}
+
+.report kbd {
+  padding: 0.05em 0.35em;
+  border: 1px solid var(--report-border);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: var(--report-sidebar-background);
+  font-family: var(--report-monospace);
+  font-size: 0.85em;
+}
+
+.report mark {
+  padding: 0 0.15em;
+  background: var(--report-mark);
+  color: inherit;
+}
+
+/* The printed table of contents, shown only when printing */
+
+.report-print-toc {
+  display: none;
 }
 
 /* Narrow windows: the table of contents moves above the report. The breakpoint must match report.js. */
@@ -371,14 +623,16 @@ section[data-report-level="3"] > .report-heading > .report-toggle {
   }
 }
 
-/* Printing shows every section and leaves out the table of contents. */
+/* Printing shows every section, a table of contents before the first chapter, and no buttons. */
 @media print {
   .report-layout {
     display: block;
   }
 
   .report-toc,
-  .report-chevron {
+  .report-chevron,
+  .report-copy,
+  .report-backlinks {
     display: none;
   }
 
@@ -388,11 +642,62 @@ section[data-report-level="3"] > .report-heading > .report-toggle {
   }
 
   .report-toggle {
+    padding-right: 0.75em;
+    print-color-adjust: exact;
+  }
+
+  .report aside,
+  .report mark {
     print-color-adjust: exact;
   }
 
   .report {
     max-width: none;
     padding: 0;
+  }
+
+  .report-heading {
+    break-after: avoid;
+  }
+
+  .report figure,
+  .report aside,
+  .report pre {
+    break-inside: avoid;
+  }
+
+  .report[data-print-chapter-break] > section ~ section {
+    break-before: page;
+  }
+
+  .report-print-toc {
+    display: block;
+    margin: 1.5rem 0 2rem;
+    font-size: 0.875rem;
+  }
+
+  .report-print-toc-heading {
+    font-weight: 700;
+  }
+
+  .report .report-print-toc ol {
+    margin: 0;
+    padding-left: 0;
+    list-style: none;
+  }
+
+  .report .report-print-toc ol ol {
+    padding-left: 1.5em;
+  }
+
+  .report .report-print-toc li + li {
+    margin-top: 0;
+  }
+
+  .report-print-toc a {
+    display: flex;
+    gap: 0.5em;
+    color: inherit;
+    text-decoration: none;
   }
 }

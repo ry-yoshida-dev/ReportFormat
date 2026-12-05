@@ -69,14 +69,14 @@
 
   test("builds a table of contents that links to every section", () => {
     const report = render(NESTED);
-    const links = [...report.parentElement.querySelectorAll(".report-toc-list a")];
+    const links = [...report.parentElement.querySelectorAll(".report-toc .report-toc-list a")];
     assertEqual(links.map((link) => link.getAttribute("href")), ["#section-1", "#section-1-1", "#deep", "#section-2", "#section-2-1"]);
     assertEqual(links[2].textContent, "1-1-1A1a");
   });
 
   test("marks ordered lists by the level of the section that contains them", () => {
     const report = render(NESTED);
-    const styles = [...report.querySelectorAll("ol")].map((list) => getComputedStyle(list).listStyleType);
+    const styles = [...report.querySelectorAll("ol:not(.report-toc-list)")].map((list) => getComputedStyle(list).listStyleType);
     assertEqual(styles, ["report-bracketed", "lower-alpha", "report-parenthesized", "report-right-parenthesized"]);
   });
 
@@ -141,6 +141,90 @@
     const messages = captureConsole(() => render(`<article class="report"><h1>T</h1>
       <section><h2>A</h2><p id="target"></p><a href="#target"></a><a href="#missing"></a></section></article>`));
     assertEqual(messages.error.length, 2);
+  });
+
+  test("numbers captioned figures and tables within each chapter, and fills links to them", () => {
+    const report = render(`<article class="report"><h1>T</h1>
+      <section><h2>A</h2><figure id="f1"><img alt=""><figcaption>One</figcaption></figure><figure><img alt=""></figure></section>
+      <section><h2>B</h2>
+        <section><h3>B1</h3><figure><img alt=""><figcaption>Two</figcaption></figure>
+          <figure id="t1"><figcaption id="t1-caption">Data</figcaption><table><tr><td>1</td></tr></table></figure>
+          <table id="t2"><caption>More</caption><tr><td>2</td></tr></table>
+          <p><a id="to-figure" href="#f1"></a> <a id="to-table" href="#t2"></a> <a id="to-caption" href="#t1-caption"></a></p>
+        </section>
+      </section></article>`);
+    const labels = [...report.querySelectorAll(".report-caption-label")].map((label) => label.textContent);
+    assertEqual(labels, ["Figure 1-1", "Figure 2-1", "Table 2-1", "Table 2-2"]);
+    assertEqual(report.querySelector("#t1 figcaption").textContent, "Table 2-1 Data");
+    assertEqual(["#to-figure", "#to-table", "#to-caption"].map((id) => report.querySelector(id).textContent),
+      ["Figure 1-1", "Table 2-2", "Table 2-1"]);
+  });
+
+  test("labels figures in the language of the report", () => {
+    const report = render(`<article class="report" lang="ja"><h1>T</h1>
+      <section><h2>A</h2><figure><img alt=""><figcaption>x</figcaption></figure></section></article>`);
+    assertEqual(report.querySelector(".report-caption-label").textContent, "図 1-1");
+  });
+
+  test("reports captioned figures outside a chapter", () => {
+    const messages = captureConsole(() => render(`<article class="report"><h1>T</h1>
+      <figure><img alt=""><figcaption>x</figcaption></figure></article>`));
+    assertEqual(messages.error.length, 1);
+  });
+
+  test("numbers references, fills citations, and links back to them", () => {
+    let report;
+    const messages = captureConsole(() => {
+      report = render(`<article class="report"><h1>T</h1>
+        <section><h2>A</h2><ol><li>item</li></ol><p><a id="c1" href="#smith"></a><a href="#lee"></a><a href="#smith">Smith</a></p></section>
+        <section><h2>References</h2><ol class="report-references">
+          <li id="smith">Smith</li><li id="lee">Lee</li><li id="unused">Unused</li></ol></section></article>`);
+    });
+    assertEqual(report.querySelector("#c1").textContent, "[1]");
+    assertEqual(report.querySelector('a[href="#lee"]').textContent, "[2]");
+    const references = report.querySelector(".report-references");
+    assertEqual(getComputedStyle(references).listStyleType, "report-bracketed");
+    assertEqual(references.dataset.reportListLevel, undefined);
+    const backlinks = [...report.querySelectorAll("#smith .report-backlinks a")];
+    assertEqual(backlinks.map((link) => link.getAttribute("href")), ["#c1", "#smith-citation"]);
+    assertEqual(report.querySelector("#lee .report-backlinks a").getAttribute("aria-label"), "Back to citation");
+    assertEqual(messages.warn.length, 1, "uncited reference");
+  });
+
+  test("styles callouts by kind and labels them in the language of the report", () => {
+    const report = render(`<article class="report" lang="ja"><h1>T</h1>
+      <section><h2>A</h2><aside class="warning"><p>x</p></aside><aside><p>y</p></aside></section></article>`);
+    const [warning, note] = report.querySelectorAll("aside");
+    assertEqual(getComputedStyle(warning, "::before").content, '"警告"');
+    assertEqual(getComputedStyle(note, "::before").content, '"注記"');
+    assertEqual(getComputedStyle(warning).borderLeftColor !== getComputedStyle(note).borderLeftColor, true);
+  });
+
+  test("adds copy buttons to headings and code blocks", () => {
+    const report = render(`<article class="report"><h1>T</h1>
+      <section id="intro"><h2>A</h2><pre><code>print(1)</code></pre></section></article>`);
+    const linkButton = report.querySelector("#intro > .report-heading > .report-copy-link");
+    assertEqual(linkButton.getAttribute("aria-label"), "Copy link to this section");
+    assertEqual(linkButton.title, "Copy link to this section");
+    const code = report.querySelector(".report-code");
+    assertEqual([...code.children].map((child) => child.className || child.tagName), ["PRE", "report-copy report-copy-code"]);
+    assertEqual(report.querySelector("pre").textContent, "print(1)");
+  });
+
+  test("places a print-only table of contents before the first chapter", () => {
+    const report = render(NESTED);
+    const toc = report.querySelector(".report-print-toc");
+    assertEqual(toc.nextElementSibling, report.querySelector("#section-1"));
+    assertEqual(getComputedStyle(toc).display, "none");
+    assertEqual(toc.querySelectorAll("a").length, 5);
+  });
+
+  test("reports duplicate ids, missing alt text, and typed heading numbers", () => {
+    const messages = captureConsole(() => render(`<article class="report"><h1>T</h1>
+      <section><h2>1. Intro</h2><p id="x"></p><p id="x"></p><img src="data:,"></section>
+      <section><h2>第2章 Body</h2></section><section><h2>2026年の結果</h2></section><section><h2>1.5倍の改善</h2></section></article>`));
+    assertEqual(messages.error.length, 1, "errors");
+    assertEqual(messages.warn.length, 3, "warnings");
   });
 
   test("reports mistakes in the section structure", () => {

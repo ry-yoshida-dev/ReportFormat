@@ -8,7 +8,7 @@
   <script src="report.js" defer></script>
 </head>
 <body>
-  <article class="report">
+  <article class="report" data-print-chapter-break>
     <h1>月次性能評価レポート</h1>
     <p>作成日: 2026-12-05</p>
 
@@ -24,6 +24,9 @@
           </ol>
         </li>
       </ol>
+      <aside class="important">
+        <p>モデルBを次月の本番候補とする。根拠は<a href="#accuracy-table"></a>を参照。</p>
+      </aside>
     </section>
 
     <section>
@@ -34,9 +37,28 @@
           <li>評価データは前月と同一とした。</li>
           <li>各モデルを3回実行し、平均値を用いた。</li>
         </ol>
+        <p>評価の手順は先行研究<a href="#ref-benchmark"></a>に従った。実行には次のコマンドを用いた。</p>
+        <pre><code>python evaluate.py --models a b c --runs 3</code></pre>
+        <dl>
+          <dt>精度</dt>
+          <dd>評価データ全体に対する正解率。</dd>
+          <dt>推論時間</dt>
+          <dd>1件あたりの処理時間の中央値。</dd>
+        </dl>
       </section>
       <section>
         <h3>モデル別の結果</h3>
+        <figure id="accuracy-table">
+          <figcaption>モデル別の精度</figcaption>
+          <table>
+            <thead><tr><th>モデル</th><th>前月</th><th>今月</th></tr></thead>
+            <tbody>
+              <tr><td>A</td><td>0.89</td><td>0.91</td></tr>
+              <tr><td>B</td><td>0.84</td><td>0.90</td></tr>
+              <tr><td>C</td><td>0.87</td><td>0.87</td></tr>
+            </tbody>
+          </table>
+        </figure>
         <section id="model-a">
           <h4>モデルA</h4>
           <ol>
@@ -54,6 +76,17 @@
     <section>
       <h2>次月の方針</h2>
       <p>詳細は<a href="#model-a"></a>を参照。この参照の番号とタイトルは自動で入る。</p>
+      <aside class="warning">
+        <p>モデルCは評価データの更新後に<mark>再評価が必要</mark>である<a href="#ref-dataset"></a>。</p>
+      </aside>
+    </section>
+
+    <section>
+      <h2>参考文献</h2>
+      <ol class="report-references">
+        <li id="ref-benchmark">評価手法に関する先行研究（著者、発表年）。</li>
+        <li id="ref-dataset">評価データの更新計画（社内資料）。</li>
+      </ol>
     </section>
   </article>
 </body>
