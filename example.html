@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>月次性能評価レポート</title>
+  <link rel="stylesheet" href="report.css">
+  <script src="report.js" defer></script>
+</head>
+<body>
+  <article class="report">
+    <h1>月次性能評価レポート</h1>
+    <p>作成日: 2026-12-05</p>
+
+    <section>
+      <h2>概要</h2>
+      <p>本レポートでは、今月の評価結果と次月の方針をまとめる。</p>
+      <ol>
+        <li>評価対象は3モデルである。</li>
+        <li>全モデルで前月より精度が向上した。
+          <ol>
+            <li>最大の改善はモデルBであった。</li>
+            <li>モデルCの改善は誤差の範囲内であった。</li>
+          </ol>
+        </li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>評価結果</h2>
+      <section>
+        <h3>評価条件</h3>
+        <ol>
+          <li>評価データは前月と同一とした。</li>
+          <li>各モデルを3回実行し、平均値を用いた。</li>
+        </ol>
+      </section>
+      <section>
+        <h3>モデル別の結果</h3>
+        <section id="model-a">
+          <h4>モデルA</h4>
+          <ol>
+            <li>精度は0.91であった。</li>
+            <li>推論時間は前月から変化しなかった。</li>
+          </ol>
+        </section>
+        <section data-collapsed>
+          <h4>モデルB</h4>
+          <p>この項は data-collapsed により、折りたたんだ状態で表示される。</p>
+        </section>
+      </section>
+    </section>
+
+    <section>
+      <h2>次月の方針</h2>
+      <p>詳細は<a href="#model-a"></a>を参照。この参照の番号とタイトルは自動で入る。</p>
+    </section>
+  </article>
+</body>
+</html>
